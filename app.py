@@ -208,22 +208,7 @@ with st.sidebar:
         D = 1.5
 
     n = st.number_input("Koefisien Manning n", min_value=0.001, value=0.025, step=0.001, format="%.4f")
-    pilihan_n = st.selectbox("Pilih nilai n umum (opsional)", [
-        "Tidak mengubah nilai", "Beton halus (0,013)", "Beton biasa (0,015)",
-        "Pasangan batu (0,025)", "Tanah berumput (0,030)", "PVC/plastik (0,011)"
-    ])
-    preset_n = {
-        "Beton halus (0,013)": 0.013,
-        "Beton biasa (0,015)": 0.015,
-        "Pasangan batu (0,025)": 0.025,
-        "Tanah berumput (0,030)": 0.030,
-        "PVC/plastik (0,011)": 0.011,
-    }
-    if pilihan_n in preset_n:
-        n = preset_n[pilihan_n]
-        st.caption(f"Nilai n yang digunakan: {fmt(n, 4)}")
-
-    S = st.number_input("Kemiringan dasar S (m/m)", min_value=0.00001, value=0.0015, step=0.0001, format="%.5f")
+    S =st.number_input("Kemiringan dasar S (m/m)", min_value=0.00001, value=0.0015, step=0.0001, format="%.5f")
     st.divider()
 
     if mode == "Kedalaman y diketahui":
@@ -369,52 +354,27 @@ with st.expander("📐 Teori dan rumus dasar"):
         st.latex(r"D_h=\frac{A}{T},\qquad Fr=\frac{V}{\sqrt{gD_h}}")
 
     st.markdown("**Rumus geometri penampang**")
-    st.dataframe(pd.DataFrame({
-        "Penampang": ["Persegi panjang", "Trapesium", "Lingkaran parsial"],
-        "Luas basah A": ["b·y", "y(b + z·y)", "D²(θ − sin θ)/8"],
-        "Keliling basah P": ["b + 2y", "b + 2y√(1+z²)", "D·θ/2"],
-        "Lebar puncak T": ["b", "b + 2z·y", "2√(y(D − y))"],
-    }), hide_index=True, use_container_width=True)
+    g1, g2, g3 = st.columns(3)
+    with g1:
+        st.markdown("**Persegi panjang**")
+        st.latex(r"A=b\cdot y")
+        st.latex(r"P=b+2y")
+        st.latex(r"T=b")
+    with g2:
+        st.markdown("**Trapesium**")
+        st.latex(r"A=y(b+zy)")
+        st.latex(r"P=b+2y\sqrt{1+z^2}")
+        st.latex(r"T=b+2zy")
+    with g3:
+        st.markdown("**Lingkaran parsial**")
+        st.latex(r"\theta=2\cos^{-1}\!\left(1-\frac{2y}{D}\right)")
+        st.latex(r"A=\frac{D^2(\theta-\sin\theta)}{8},\quad P=\frac{D\theta}{2}")
+        st.latex(r"T=2\sqrt{y(D-y)}")
 
     st.markdown("**Klasifikasi rezim aliran**")
     st.write("- Fr < 1: subkritis — relatif tenang.")
     st.write("- Fr ≈ 1: kritis — kondisi peralihan.")
     st.write("- Fr > 1: superkritis — relatif deras.")
-
-with st.expander("🧭 Algoritma dan flowchart"):
-    st.markdown("""
-1. Mulai dan tetapkan percepatan gravitasi `g = 9,81 m/s²`.
-2. Pilih bentuk penampang: persegi panjang, trapesium, atau lingkaran parsial.
-3. Masukkan dimensi penampang, koefisien Manning `n`, dan kemiringan dasar `S`.
-4. Pilih jenis analisis: kedalaman `y` diketahui atau debit `Q` diketahui.
-5. Jika `y` diketahui, langsung hitung geometri dan parameter hidrolis.
-6. Jika `Q` diketahui, cari `y` menggunakan Trial and Error metode bagi dua.
-7. Hitung `A`, `P`, `T`, `R`, `V`, `Q`, `E`, `Dh`, dan `Fr`.
-8. Tentukan rezim aliran berdasarkan bilangan Froude.
-9. Tampilkan hasil perhitungan, tabel iterasi, dan grafik.
-    """)
-    st.graphviz_chart("""
-digraph {
-  rankdir=TB;
-  node [shape=box, style="rounded,filled", fillcolor="#e6f1f6", color="#0f7fb8"];
-  mulai [label="MULAI", shape=oval, fillcolor="#d9f3e4"];
-  input [label="Input bentuk dan parameter saluran"];
-  pilih [label="y diketahui?", shape=diamond, fillcolor="#fff1d6"];
-  y [label="Input kedalaman y"];
-  q [label="Input debit Q dan toleransi"];
-  trial [label="Trial and Error metode bagi dua"];
-  hitung [label="Hitung A, P, T, R, V, Q, E, Dh, Fr"];
-  rezim [label="Tentukan rezim aliran"];
-  output [label="Tampilkan hasil"];
-  selesai [label="SELESAI", shape=oval, fillcolor="#d9f3e4"];
-  mulai -> input -> pilih;
-  pilih -> y [label="Ya"];
-  pilih -> q [label="Tidak"];
-  y -> hitung;
-  q -> trial -> hitung;
-  hitung -> rezim -> output -> selesai;
-}
-""", use_container_width=True)
 
 st.divider()
 st.caption("Laporan Algoritma Pemrograman Komputer · Teknik Sipil · Universitas Brawijaya · Aliran permanen seragam (Manning)")
