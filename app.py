@@ -1,19 +1,12 @@
-import base64
 import math
-import os
-
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOGO_PNG = os.path.join(BASE_DIR, "logo.png")
-
 st.set_page_config(
     page_title="Analisis Hidrolis Saluran Terbuka",
-    page_icon=LOGO_PNG if os.path.exists(LOGO_PNG) else "🌊",
+    page_icon="🌊",
     layout="wide",
-    initial_sidebar_state="collapsed",
 )
 
 G = 9.81
@@ -102,6 +95,61 @@ def hitung_semua(bentuk, y, b, z, D, n, S):
     }
 
 
+def gambar_penampang(bentuk, y, b, z, D):
+    fig = go.Figure()
+
+    if bentuk == "Persegi panjang":
+        H = 1.5 * y
+        wall = [(0, H), (0, 0), (b, 0), (b, H)]
+        water = [(0, 0), (b, 0), (b, y), (0, y)]
+        x_range = (-0.1 * b, 1.1 * b)
+    elif bentuk == "Trapesium":
+        H = 1.5 * y
+        wall = [(-z * H, H), (0, 0), (b, 0), (b + z * H, H)]
+        water = [(0, 0), (b, 0), (b + z * y, y), (-z * y, y)]
+        x_range = (-z * H - 0.1 * b, b + z * H + 0.1 * b)
+    else:
+        r = D / 2
+        wall = [
+            (r + r * math.sin(a), r - r * math.cos(a))
+            for a in [i * 2 * math.pi / 160 for i in range(161)]
+        ]
+        theta = 2 * math.acos(1 - 2 * y / D)
+        water = [
+            (r + r * math.sin(-theta / 2 + theta * i / 80),
+             r - r * math.cos(-theta / 2 + theta * i / 80))
+            for i in range(81)
+        ]
+        x_range = (-0.1 * D, 1.1 * D)
+
+    fig.add_trace(go.Scatter(
+        x=[p[0] for p in water], y=[p[1] for p in water],
+        fill="toself", fillcolor="rgba(34,184,207,0.45)",
+        line=dict(color="#0f7fb8", width=2), name="Air",
+        hoverinfo="skip"
+    ))
+    fig.add_trace(go.Scatter(
+        x=[p[0] for p in wall], y=[p[1] for p in wall],
+        mode="lines", line=dict(color="#8b654f", width=6),
+        name="Dinding saluran", hoverinfo="skip"
+    ))
+    fig.add_hline(
+        y=y, line_dash="dot", line_color="#0f7fb8", opacity=0.7,
+        annotation_text=f"y = {fmt(y)} m", annotation_position="top right",
+        annotation_font_color="#0f7fb8", annotation_font_size=13,
+    )
+    fig.update_layout(
+        height=340, margin=dict(l=15, r=15, t=15, b=15),
+        xaxis=dict(title="Lebar (m)", range=x_range, scaleanchor="y",
+                   gridcolor="rgba(15,127,184,0.10)", zeroline=False),
+        yaxis=dict(title="Tinggi (m)", gridcolor="rgba(15,127,184,0.10)", zeroline=False),
+        showlegend=False,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+    )
+    return fig
+
+
 # -------------------- FORMAT ANGKA --------------------
 def fmt(value, digits=2):
     """Angka hasil perhitungan: 2 angka di belakang koma, format Indonesia (1.234,56)."""
@@ -119,411 +167,230 @@ def fg(value):
     return teks.replace(".", ",")
 
 
-# -------------------- GAMBAR (SVG) --------------------
-LOGO_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">'
-    '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f86b5"/>'
-    '<stop offset="1" stop-color="#0e4d73"/></linearGradient>'
-    '<linearGradient id="air" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8adcfc"/>'
-    '<stop offset="1" stop-color="#2aa3dc"/></linearGradient></defs>'
-    '<rect width="80" height="80" rx="18" fill="url(#bg)"/>'
-    '<rect x="1" y="1" width="78" height="78" rx="17" fill="none" stroke="#ffffff" stroke-opacity=".28" stroke-width="1.5"/>'
-    '<line x1="14" y1="17" x2="66" y2="17" stroke="#d9f1fb" stroke-width="1.8" stroke-dasharray="3 3.5" stroke-linecap="round"/>'
-    '<path d="M17.5 36 Q24 32.5 32 36 T48 36 T62.5 36 L55.5 57.5 L24.5 57.5 Z" fill="url(#air)"/>'
-    '<path d="M13 27 L24 60 L56 60 L67 27" fill="none" stroke="#f3b184" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>'
-    '</svg>'
-)
-
-WAVE_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 120" preserveAspectRatio="none">'
-    '<path d="M0,64 C180,16 420,104 700,66 C980,28 1220,96 1440,52 L1440,120 L0,120 Z" fill="#2a78a6" fill-opacity=".45"/>'
-    '<path d="M0,78 C200,44 430,104 720,88 C990,72 1210,108 1440,90 L1440,120 L0,120 Z" fill="#edf4f8"/>'
-    '</svg>'
-)
-
-WALL = "#7a5846"
-AIR = "#5fc3f0"
-
-
-def data_uri(svg):
-    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
-
-
-def ikon_bentuk(bentuk):
-    """Ikon kecil penampang untuk kartu pilihan bentuk."""
-    if bentuk == "Persegi panjang":
-        isi = (f'<rect x="38.5" y="32" width="43" height="16" fill="{AIR}"/>'
-               f'<rect x="36" y="14" width="48" height="36" rx="2" fill="none" stroke="{WALL}" stroke-width="5" stroke-linejoin="round"/>')
-    elif bentuk == "Trapesium":
-        isi = (f'<polygon points="34,30 86,30 77.5,47.5 42.5,47.5" fill="{AIR}"/>'
-               f'<path d="M26 14 L42 50 L78 50 L94 14" fill="none" stroke="{WALL}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>')
-    else:
-        isi = (f'<path d="M41.67 40 A20 20 0 0 0 78.33 40 Z" fill="{AIR}"/>'
-               f'<circle cx="60" cy="32" r="20" fill="none" stroke="{WALL}" stroke-width="5"/>')
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 64">{isi}</svg>'
-
-
-def svg_penampang(bentuk, y, b, z, D):
-    """Gambar penampang saluran lengkap dengan muka air dan keterangan kedalaman y."""
-    if bentuk == "Persegi panjang":
-        H = 1.5 * y
-        wall = [(0, H), (0, 0), (b, 0), (b, H)]
-        water = [(0, 0), (b, 0), (b, y), (0, y)]
-        xl, xr, tertutup = 0.0, b, False
-    elif bentuk == "Trapesium":
-        H = 1.5 * y
-        wall = [(-z * H, H), (0, 0), (b, 0), (b + z * H, H)]
-        water = [(0, 0), (b, 0), (b + z * y, y), (-z * y, y)]
-        xl, xr, tertutup = -z * y, b + z * y, False
-    else:
-        r = D / 2
-        wall = [
-            (r + r * math.sin(a), r - r * math.cos(a))
-            for a in [i * 2 * math.pi / 160 for i in range(160)]
-        ]
-        theta = 2 * math.acos(1 - 2 * y / D)
-        water = [
-            (r + r * math.sin(-theta / 2 + theta * i / 80),
-             r - r * math.cos(-theta / 2 + theta * i / 80))
-            for i in range(81)
-        ]
-        lebar = 2 * math.sqrt(y * (D - y))
-        xl, xr, tertutup = r - lebar / 2, r + lebar / 2, True
-
-    xs = [p[0] for p in wall]
-    ys = [p[1] for p in wall]
-    xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
-    W, pad = 360, 30
-    s = min((W - 2 * pad) / (xmax - xmin), 240 / (ymax - ymin))
-    Ht = max(170, s * (ymax - ymin) + 2 * pad + 20)
-    ox = (W - s * (xmax - xmin)) / 2 - s * xmin
-    oy = (Ht + s * (ymax - ymin)) / 2 + s * ymin
-
-    def px(x):
-        return ox + s * x
-
-    def py(v):
-        return oy - s * v
-
-    def titik(daftar):
-        return " ".join(f"{px(x):.1f},{py(v):.1f}" for x, v in daftar)
-
-    tag_dinding = "polygon" if tertutup else "polyline"
-    cx = px((xl + xr) / 2)
-    y_atas, y_bawah = py(y), py(0)
-    y_tengah = (y_atas + y_bawah) / 2
-
-    # Label y: di dalam air bila cukup tinggi, jika tidak di atas muka air agar tidak menabrak dinding
-    gaya_teks = ('font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#0b2b40" '
-                 'stroke="#ffffff" stroke-width="4" stroke-opacity=".85" paint-order="stroke"')
-    if (y_bawah - y_atas) >= 70:
-        label = f'<text x="{cx + 10:.1f}" y="{y_tengah + 6:.1f}" {gaya_teks}>y = {fmt(y)} m</text>'
-    else:
-        label = (f'<text x="{cx:.1f}" y="{y_atas - 12:.1f}" text-anchor="middle" {gaya_teks}>'
-                 f'y = {fmt(y)} m</text>')
-
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {Ht:.0f}">'
-        '<defs><linearGradient id="air" x1="0" y1="0" x2="0" y2="1">'
-        '<stop offset="0" stop-color="#8adcfc"/><stop offset="1" stop-color="#2a8fc6"/></linearGradient></defs>'
-        f'<polygon points="{titik(water)}" fill="url(#air)"/>'
-        f'<{tag_dinding} points="{titik(wall)}" fill="none" stroke="{WALL}" stroke-width="9" '
-        'stroke-linejoin="round" stroke-linecap="round"/>'
-        f'<line x1="{px(xl):.1f}" y1="{y_atas:.1f}" x2="{px(xr):.1f}" y2="{y_atas:.1f}" '
-        'stroke="#e3f6ff" stroke-width="3" stroke-dasharray="7 5"/>'
-        f'<line x1="{cx:.1f}" y1="{y_atas:.1f}" x2="{cx:.1f}" y2="{y_bawah:.1f}" stroke="#f2994a" stroke-width="2.5"/>'
-        f'<line x1="{cx - 6:.1f}" y1="{y_atas:.1f}" x2="{cx + 6:.1f}" y2="{y_atas:.1f}" stroke="#f2994a" stroke-width="2.5"/>'
-        f'<line x1="{cx - 6:.1f}" y1="{y_bawah:.1f}" x2="{cx + 6:.1f}" y2="{y_bawah:.1f}" stroke="#f2994a" stroke-width="2.5"/>'
-        f'{label}'
-        '</svg>'
-    )
-    return svg
-
-
-# -------------------- HELPER TAMPILAN --------------------
 def html(s):
     """Tulis blok HTML (spasi di awal baris dan baris kosong dibuang agar tidak dianggap kode markdown)."""
     st.markdown("\n".join(l.strip() for l in s.splitlines() if l.strip()), unsafe_allow_html=True)
 
 
-def kartu_seksi(key):
-    """Kartu putih bernomor. Memakai key agar bisa digayakan lewat CSS (butuh Streamlit terbaru)."""
-    try:
-        return st.container(key=key)
-    except TypeError:
-        return st.container()
+def judul(teks):
+    html(f'<div class="sec-title"><span class="bar"></span>{teks}</div>')
 
 
-def pilih(kunci, nilai):
-    st.session_state[kunci] = nilai
-
-
-def ubin(label, nilai, satuan=""):
-    unit = f'<span class="unit">{satuan}</span>' if satuan else ""
-    return f'<div class="tile"><div class="lab">{label}</div><div class="val">{nilai}{unit}</div></div>'
+def kartu(label, nilai, satuan, ikon, warna):
+    return (
+        f'<div class="pcard" style="border-left-color:{warna}">'
+        f'<span class="ico">{ikon}</span>'
+        f'<div class="lab">{label}</div>'
+        f'<div class="val">{nilai}<span class="unit" style="color:{warna}">{satuan}</span></div>'
+        f'</div>'
+    )
 
 
 REZIM = {
-    "SUBKRITIS": ("#1f8a4c", "Aliran subkritis", "Aliran tenang dan dalam, dipengaruhi kondisi hilir."),
-    "KRITIS": ("#d98a00", "Aliran kritis", "Kondisi peralihan; energi spesifik minimum untuk debit tersebut."),
-    "SUPERKRITIS": ("#c62828", "Aliran superkritis", "Aliran deras dan dangkal, dipengaruhi kondisi hulu."),
+    "SUBKRITIS": ("Fr < 1", "linear-gradient(135deg,#0b8f6a,#2fbf8f)",
+                  "Aliran relatif tenang, kedalaman cenderung besar, dan dipengaruhi kondisi hilir."),
+    "KRITIS": ("Fr ≈ 1", "linear-gradient(135deg,#d98a00,#f2b705)",
+               "Kondisi peralihan; energi spesifik minimum untuk debit tersebut."),
+    "SUPERKRITIS": ("Fr > 1", "linear-gradient(135deg,#c62828,#ef5350)",
+                    "Aliran relatif deras, kedalaman cenderung kecil, dan dipengaruhi kondisi hulu."),
 }
 
-CSS = """
+# -------------------- TAMPILAN (CSS) --------------------
+html("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+html, body, .stApp {font-family: 'Poppins', 'Segoe UI', sans-serif;}
+.stApp {background: linear-gradient(180deg, #e6f2f8 0%, #f4f9fb 45%, #eaf3f7 100%);}
+.block-container {max-width: 1180px; padding-top: 1.6rem;}
 
-.stApp {background:#edf4f8;}
-.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], section.main {overflow-x:hidden;}
-header[data-testid="stHeader"] {position:absolute; background:transparent;}
-footer {visibility:hidden;}
-.stApp .block-container, .stApp [data-testid="stMainBlockContainer"] {
-  max-width:1180px; padding:0 1rem 4rem;
+section[data-testid="stSidebar"] {
+  background: linear-gradient(180deg, #ffffff 0%, #e8f3f9 100%);
+  border-right: 1px solid #d3e2ea;
+}
+.side-head {
+  background: linear-gradient(135deg, #06283d, #0f7fb8); color: #fff;
+  padding: 14px 16px; border-radius: 14px; font-weight: 700; font-size: 1.05rem;
+  margin-bottom: 14px; box-shadow: 0 6px 16px rgba(6,40,61,.18);
+}
+.side-head small {display:block; font-weight:400; font-size:.78rem; opacity:.85; margin-top:2px;}
+.side-sec {
+  color:#0f7fb8; font-weight:700; font-size:.8rem; letter-spacing:.06em;
+  text-transform:uppercase; margin:.4rem 0 .2rem;
 }
 
-/* ---------- Header ---------- */
 .hero {
-  position:relative; z-index:1; width:100vw; margin-left:calc(50% - 50vw); color:#fff;
-  background:
-    radial-gradient(900px 420px at 10% 0%, #0f6a9c 0%, rgba(15,106,156,0) 70%),
-    linear-gradient(160deg, #0a4a73 0%, #072f4a 55%, #06283d 100%);
-  padding:3.6rem 0 8.4rem;
+  position: relative; overflow: hidden; color: #fff;
+  background: linear-gradient(135deg, #06283d 0%, #0d5a86 55%, #1190c4 100%);
+  padding: 2.2rem 2.2rem 1.9rem; border-radius: 22px; margin-bottom: 1.2rem;
+  box-shadow: 0 14px 34px rgba(6,40,61,.22);
 }
-.hero::after {
-  content:""; position:absolute; left:0; right:0; bottom:-1px; height:120px;
-  background:url("__WAVE__") center bottom / 100% 100% no-repeat;
+.hero::before {content:""; position:absolute; right:-60px; top:-80px; width:280px; height:280px;
+  border-radius:50%; background:rgba(255,255,255,.07);}
+.hero::after {content:""; position:absolute; right:110px; bottom:-120px; width:240px; height:240px;
+  border-radius:50%; background:rgba(255,255,255,.05);}
+.hero h1 {color:#fff; font-size:2rem; font-weight:700; margin:0; padding:0; position:relative; z-index:1;}
+.hero p {color:#d6ebf5; margin:.7rem 0 0; max-width:760px; line-height:1.6; position:relative; z-index:1;}
+.chips {position:relative; z-index:1;}
+.chips span {
+  display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+  padding:.25rem .8rem; border-radius:999px; font-size:.8rem; margin:1rem .45rem 0 0;
 }
-.hero-in {max-width:1180px; margin:0 auto; padding:0 1rem; position:relative; z-index:2;}
-.hero .logo {width:80px; height:80px; border-radius:18px; display:block; margin-bottom:1.1rem;
-  box-shadow:0 10px 24px rgba(0,0,0,.3);}
-.hero h1 {
-  font-family:'Outfit', sans-serif; font-weight:800; font-size:clamp(2rem, 4.6vw, 3.6rem);
-  line-height:1.08; letter-spacing:-.02em; color:#fff; margin:0; padding:0; max-width:980px;
-}
-.hero p {color:#dcecf5; font-size:1.12rem; line-height:1.6; max-width:610px; margin:1.2rem 0 0;}
 
-/* ---------- Kartu bernomor ---------- */
-.stApp [class*="st-key-sec_"] {
-  position:relative; background:#fff; border:1px solid #e3edf3; border-radius:24px;
-  padding:1.5rem 1.7rem 1.7rem; margin-left:74px; width:calc(100% - 74px); box-sizing:border-box;
-  box-shadow:0 12px 32px rgba(8,47,73,.07);
+.sec-title {
+  display:flex; align-items:center; gap:.6rem; font-size:1.25rem; font-weight:700;
+  color:#06283d; margin:1.5rem 0 .8rem;
 }
-.stApp .st-key-sec_panduan {margin-top:-4.6rem; z-index:3;}
-.stApp [class*="st-key-sec_"]::before {
-  position:absolute; left:-72px; top:0; width:54px; height:54px; border-radius:50%;
-  background:#1478b4; color:#fff; font-family:'Outfit', sans-serif; font-weight:700; font-size:1.5rem;
-  display:flex; align-items:center; justify-content:center; box-shadow:0 6px 14px rgba(20,120,180,.35);
-}
-.stApp .st-key-sec_panduan::before {content:"1";}
-.stApp .st-key-sec_data::before {content:"2";}
-.stApp .st-key-sec_hasil::before {content:"3";}
-.stApp .st-key-sec_rincian::before {content:"4";}
-.stApp [class*="st-key-sec_"]::after {
-  content:""; position:absolute; left:-46px; top:62px; width:2px; height:110px;
-  max-height:calc(100% - 80px); background:#c3d7e3; border-radius:2px;
-}
-.card-title {font-family:'Outfit', sans-serif; font-weight:700; font-size:1.55rem; color:#0b2b40; margin:0;}
-.sub-label {font-weight:700; color:#0b2b40; margin:.2rem 0 0;}
+.sec-title .bar {width:6px; height:1.4rem; border-radius:4px; background:linear-gradient(#22b8cf,#0f7fb8);}
 
-/* ---------- Panduan ---------- */
-.gsteps {display:grid; grid-template-columns:repeat(4,1fr); gap:14px;}
-.gstep {background:#e9f2f7; border-radius:16px; padding:16px 18px;}
-.gstep h4 {font-family:'Outfit', sans-serif; font-size:1.08rem; margin:0 0 .35rem; padding:0; color:#0b2b40;}
-.gstep p {margin:0; color:#5d7284; line-height:1.6; font-size:.95rem;}
+.steps {display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:14px;}
+.step {
+  background:#fff; border:1px solid #d3e2ea; border-radius:16px; padding:16px 18px;
+  box-shadow:0 4px 14px rgba(15,127,184,.07);
+}
+.step .no {
+  width:34px; height:34px; border-radius:50%; color:#fff; font-weight:700;
+  background:linear-gradient(135deg,#0f7fb8,#22b8cf);
+  display:flex; align-items:center; justify-content:center; margin-bottom:.6rem;
+}
+.step h4 {margin:0 0 .3rem; padding:0; font-size:1rem; color:#06283d;}
+.step p {margin:0; color:#4a6072; font-size:.87rem; line-height:1.55;}
+
 .gtable {width:100%; border-collapse:separate; border-spacing:0; background:#fff;
   border:1px solid #d3e2ea; border-radius:14px; overflow:hidden; font-size:.87rem;}
-.gtable th {background:#1478b4; color:#fff; text-align:left; padding:10px 12px; font-weight:600;}
+.gtable th {background:#0f7fb8; color:#fff; text-align:left; padding:10px 12px; font-weight:600;}
 .gtable td {padding:9px 12px; color:#27425a; border-top:1px solid #e3edf3; vertical-align:top;}
 .gtable tr:nth-child(even) td {background:#f5fafc;}
-.gtable td:first-child {font-weight:700; color:#1478b4; white-space:nowrap;}
-.tips {background:#fff8e1; border:1px solid #f3dc9a; border-left:6px solid #f2b705;
-  border-radius:14px; padding:14px 18px; margin-top:14px; color:#5b4a10; font-size:.9rem; line-height:1.65;}
+.gtable td:first-child {font-weight:700; color:#0f7fb8; white-space:nowrap;}
 
-/* ---------- Pilihan kartu ---------- */
-.opt {background:#fff; border:2px solid #d9e6ee; border-radius:18px; padding:14px 16px; text-align:center;}
-.opt.sel {background:#e6f1f7; border-color:#1478b4;}
-.opt.left {text-align:left;}
-.opt-ico {height:64px; display:block; margin:0 auto 6px;}
-.opt-t {font-family:'Outfit', sans-serif; font-weight:700; font-size:1.08rem; color:#0b2b40;}
-.opt-s {color:#5d7284; font-size:.92rem; margin-top:2px;}
-.chips-n span {display:inline-block; background:#e4eef4; border:1px solid #d3e2ea; color:#3d566a;
-  border-radius:999px; padding:.1rem .65rem; font-size:.8rem; margin:0 .35rem .3rem 0;}
-
-.stApp [data-testid="stWidgetLabel"] p {font-weight:700; color:#0b2b40;}
-.stApp div[data-baseweb="input"], .stApp div[data-baseweb="base-input"] {
-  background:#eef4f8 !important; border-radius:14px !important;
+.tips {
+  background:#fff8e1; border:1px solid #f3dc9a; border-left:6px solid #f2b705;
+  border-radius:14px; padding:14px 18px; margin-top:14px; color:#5b4a10; font-size:.87rem; line-height:1.65;
 }
-.stApp div[data-baseweb="input"] {border:1px solid #d3e2ea !important;}
-.stApp .stButton > button {border-radius:12px; font-weight:600;}
-.stApp div[data-testid="stExpander"] {border-radius:14px; background:#f7fbfd;}
-.stApp button[data-baseweb="tab"] {font-weight:600;}
+.tips b {color:#3f3200;}
 
-/* ---------- Hasil ---------- */
-.res-main {font-family:'Outfit', sans-serif; color:#0b2b40; line-height:1; display:flex;
-  align-items:baseline; gap:.55rem; flex-wrap:wrap;}
-.res-sym {font-size:3.3rem; font-weight:600;}
-.res-val {font-size:4.3rem; font-weight:700;}
-.res-unit {font-size:1.3rem; color:#5d7284; font-weight:500;}
-.badge {display:block; width:fit-content; color:#fff; font-weight:700; border-radius:999px; padding:.38rem 1.05rem; margin:1.1rem 0 .7rem;}
-.res-desc {color:#2b4458; font-size:1.08rem; margin:0;}
-.meter {position:relative; height:14px; border-radius:999px; margin:26px 0 8px;
-  background:linear-gradient(90deg, #1f8a4c 0%, #1f8a4c 49.5%, #e8a13a 49.5%, #e8a13a 50.5%, #c62828 50.5%, #c62828 100%);}
-.meter .mark {position:absolute; top:-6px; width:5px; height:26px; border-radius:3px; background:#0b2b40; transform:translateX(-50%);}
-.meter-lab {position:relative; height:18px; font-size:.82rem; color:#5d7284;}
-.meter-lab span {position:absolute; top:0;}
-.draw {width:100%; max-width:390px; display:block; margin:0 auto;}
-.tiles {display:grid; grid-template-columns:repeat(6,1fr); gap:12px; margin-top:.4rem;}
-.tile {background:#e9f2f7; border-radius:14px; padding:14px 16px;}
-.tile .lab {color:#5d7284; font-size:.82rem;}
-.tile .val {font-family:'Outfit', sans-serif; font-weight:700; font-size:1.4rem; color:#0b2b40; margin-top:.2rem;}
-.tile .unit {font-size:.85rem; font-weight:500; color:#5d7284; margin-left:.3rem;}
-
-.foot {text-align:center; color:#5d7284; font-size:.85rem; padding:1.2rem 0 .4rem;}
-
-@media (max-width: 1000px) {
-  .gsteps {grid-template-columns:repeat(2,1fr);}
-  .tiles {grid-template-columns:repeat(3,1fr);}
+.pgrid {display:grid; grid-template-columns:repeat(4,1fr); gap:14px;}
+.pgrid2 {display:grid; grid-template-columns:repeat(2,1fr); gap:14px;}
+.pcard {
+  background:#fff; border:1px solid #d3e2ea; border-left:5px solid #0f7fb8; border-radius:14px;
+  padding:14px 16px; box-shadow:0 4px 14px rgba(6,40,61,.06); transition:transform .15s, box-shadow .15s;
 }
-@media (max-width: 760px) {
-  .stApp [class*="st-key-sec_"] {margin-left:0; width:100%;}
-  .stApp [class*="st-key-sec_"]::before, .stApp [class*="st-key-sec_"]::after {display:none;}
-  .gsteps {grid-template-columns:1fr;}
-  .tiles {grid-template-columns:repeat(2,1fr);}
-  .res-val {font-size:3.2rem;}
+.pcard:hover {transform:translateY(-3px); box-shadow:0 10px 22px rgba(6,40,61,.12);}
+.pcard .ico {float:right; font-size:1.3rem;}
+.pcard .lab {color:#5a6f82; font-size:.8rem; font-weight:500;}
+.pcard .val {color:#06283d; font-size:1.5rem; font-weight:700; line-height:1.25; margin-top:.25rem;}
+.pcard .unit {font-size:.82rem; font-weight:600; margin-left:.3rem;}
+
+.rezim {border-radius:18px; padding:18px 20px; color:#fff; margin-bottom:14px;
+  box-shadow:0 8px 20px rgba(6,40,61,.15);}
+.rezim .t {font-size:.78rem; opacity:.9; letter-spacing:.08em; text-transform:uppercase;}
+.rezim .n {font-size:1.6rem; font-weight:700; margin:.15rem 0 .4rem;}
+.rezim .d {font-size:.88rem; opacity:.97; line-height:1.55;}
+
+button[data-baseweb="tab"] {font-weight:600;}
+div[data-testid="stExpander"] {border-radius:14px; background:#fff;}
+
+.foot {text-align:center; color:#5a6f82; font-size:.82rem; padding:.6rem 0 1.2rem;}
+
+@media (max-width: 900px) {
+  .steps {grid-template-columns:1fr;}
+  .pgrid {grid-template-columns:repeat(2,1fr);}
 }
 </style>
-""".replace("__WAVE__", data_uri(WAVE_SVG))
-
-html(CSS + f"""
-<div class="hero"><div class="hero-in">
-  <img class="logo" src="{data_uri(LOGO_SVG)}" alt="Logo">
-  <h1>Analisis Hidrolis Saluran Terbuka dengan Variasi Penampang</h1>
+<div class="hero">
+  <h1>🌊 Analisis Hidrolis Saluran Terbuka</h1>
   <p>Hitung debit, kecepatan, energi spesifik, bilangan Froude, dan kedalaman normal
-  untuk saluran persegi panjang, trapesium, dan lingkaran parsial dengan rumus Manning.</p>
-</div></div>
+  untuk penampang persegi panjang, trapesium, dan lingkaran parsial menggunakan rumus Manning.</p>
+  <div class="chips">
+    <span>📐 3 bentuk penampang</span><span>💧 Persamaan Manning</span>
+    <span>🌀 Bilangan Froude</span><span>🔁 Trial and error</span>
+  </div>
+</div>
 """)
 
-# -------------------- 1. PANDUAN --------------------
-with kartu_seksi("sec_panduan"):
-    html('<div class="card-title">Panduan penggunaan</div>')
+# -------------------- TATA CARA PENGISIAN DATA --------------------
+with st.expander("📖 Tata cara dan langkah pengisian data", expanded=True):
     html("""
-    <div class="gsteps">
-      <div class="gstep"><h4>Pilih bentuk dan analisis</h4>
-        <p>Tentukan bentuk penampang, lalu pilih apakah y atau Q yang sudah Anda ketahui.</p></div>
-      <div class="gstep"><h4>Isi data saluran</h4>
-        <p>Masukkan dimensi, koefisien Manning (n), dan kemiringan dasar (S). Gunakan titik sebagai pemisah desimal.</p></div>
-      <div class="gstep"><h4>Isi y atau Q</h4>
-        <p>Untuk Q diketahui, tambahkan toleransi. Program mencari y dengan Trial and Error.</p></div>
-      <div class="gstep"><h4>Baca hasilnya</h4>
-        <p>Hasil berubah otomatis setiap kali angka diubah. Satuan memakai meter dan detik.</p></div>
+    <div class="steps">
+      <div class="step"><div class="no">1</div><h4>Pilih bentuk penampang</h4>
+        <p>Di panel kiri, pilih <b>Persegi panjang</b>, <b>Trapesium</b>, atau <b>Lingkaran parsial</b>
+        sesuai bentuk saluran yang dianalisis.</p></div>
+      <div class="step"><div class="no">2</div><h4>Pilih jenis analisis</h4>
+        <p><b>Kedalaman y diketahui</b> untuk menghitung debit dan parameter lain.
+        <b>Debit Q diketahui</b> untuk mencari kedalaman aliran dengan trial and error.</p></div>
+      <div class="step"><div class="no">3</div><h4>Isi dimensi saluran</h4>
+        <p>Persegi panjang: isi <b>b</b>. Trapesium: isi <b>b</b> dan <b>z</b>.
+        Lingkaran parsial: isi <b>diameter D</b>. Semua dalam satuan meter.</p></div>
+      <div class="step"><div class="no">4</div><h4>Isi koefisien n dan kemiringan S</h4>
+        <p><b>n</b> mengikuti material saluran (lihat tabel &quot;Nilai Manning yang umum&quot; di panel kiri).
+        <b>S</b> adalah beda tinggi dasar dibagi panjang saluran (m/m).</p></div>
+      <div class="step"><div class="no">5</div><h4>Isi data analisis</h4>
+        <p>Mode y diketahui: isi <b>kedalaman y</b>. Mode Q diketahui: isi <b>debit Q</b>
+        dan <b>toleransi</b> (semakin kecil, semakin teliti).</p></div>
+      <div class="step"><div class="no">6</div><h4>Baca hasilnya</h4>
+        <p>Hasil langsung muncul otomatis: gambar penampang, rezim aliran, kartu parameter,
+        langkah perhitungan, tabel iterasi, dan kurva Q–y.</p></div>
+    </div>
+    <table class="gtable">
+      <tr><th>Simbol</th><th>Arti</th><th>Satuan</th><th>Contoh</th><th>Keterangan</th></tr>
+      <tr><td>b</td><td>Lebar dasar saluran</td><td>m</td><td>4,00</td><td>Persegi panjang dan trapesium</td></tr>
+      <tr><td>z</td><td>Kemiringan sisi (horizontal : vertikal)</td><td>–</td><td>1,50</td><td>Trapesium saja. z = jarak horizontal untuk tiap 1 m naik vertikal</td></tr>
+      <tr><td>D</td><td>Diameter saluran</td><td>m</td><td>1,50</td><td>Lingkaran parsial; kedalaman y harus lebih kecil dari D</td></tr>
+      <tr><td>n</td><td>Koefisien kekasaran Manning</td><td>–</td><td>0,025</td><td>Beton halus 0,013; pasangan batu 0,025; tanah berumput 0,030</td></tr>
+      <tr><td>S</td><td>Kemiringan dasar saluran</td><td>m/m</td><td>0,0015</td><td>0,0015 berarti turun 1,5 m tiap 1.000 m</td></tr>
+      <tr><td>y</td><td>Kedalaman aliran</td><td>m</td><td>1,20</td><td>Dipakai pada mode &quot;Kedalaman y diketahui&quot;</td></tr>
+      <tr><td>Q</td><td>Debit aliran</td><td>m³/s</td><td>9,57</td><td>Dipakai pada mode &quot;Debit Q diketahui&quot;</td></tr>
+      <tr><td>Toleransi</td><td>Batas selisih debit pada trial and error</td><td>m³/s</td><td>0,001</td><td>Iterasi berhenti saat selisih Q hitung dan Q diketahui sudah di bawah nilai ini</td></tr>
+    </table>
+    <div class="tips">
+      <b>💡 Tips pengisian</b><br>
+      • Gunakan satuan meter dan detik untuk semua isian.<br>
+      • Ketik angka desimal pada kolom isian dengan tanda titik, misalnya <b>0.025</b>. Hasil ditampilkan dengan koma dan 2 angka di belakang koma.<br>
+      • Pesan merah muncul bila data tidak valid, misalnya y ≥ D pada lingkaran parsial, atau debit melebihi kapasitas penampang.<br>
+      • Perhitungan mengasumsikan aliran permanen seragam (persamaan Manning).
     </div>
     """)
-    with st.expander("📖 Penjelasan simbol, contoh isian, dan tips"):
-        html("""
-        <table class="gtable">
-          <tr><th>Simbol</th><th>Arti</th><th>Satuan</th><th>Contoh</th><th>Keterangan</th></tr>
-          <tr><td>b</td><td>Lebar dasar saluran</td><td>m</td><td>4,00</td><td>Persegi panjang dan trapesium</td></tr>
-          <tr><td>z</td><td>Kemiringan sisi (horizontal : vertikal)</td><td>–</td><td>1,50</td><td>Trapesium saja. z = jarak horizontal untuk tiap 1 m naik vertikal</td></tr>
-          <tr><td>D</td><td>Diameter saluran</td><td>m</td><td>1,50</td><td>Lingkaran parsial; kedalaman y harus lebih kecil dari D</td></tr>
-          <tr><td>n</td><td>Koefisien kekasaran Manning</td><td>–</td><td>0,025</td><td>Beton halus 0,013; pasangan batu 0,025; tanah berumput 0,030</td></tr>
-          <tr><td>S</td><td>Kemiringan dasar saluran</td><td>m/m</td><td>0,0015</td><td>0,0015 berarti turun 1,5 m tiap 1.000 m</td></tr>
-          <tr><td>y</td><td>Kedalaman aliran</td><td>m</td><td>1,20</td><td>Dipakai pada mode &quot;Kedalaman y diketahui&quot;</td></tr>
-          <tr><td>Q</td><td>Debit aliran</td><td>m³/s</td><td>9,57</td><td>Dipakai pada mode &quot;Debit Q diketahui&quot;</td></tr>
-          <tr><td>Toleransi</td><td>Batas selisih debit pada trial and error</td><td>m³/s</td><td>0,001</td><td>Iterasi berhenti saat selisih Q hitung dan Q diketahui sudah di bawah nilai ini</td></tr>
-        </table>
-        <div class="tips">
-          <b>💡 Tips pengisian</b><br>
-          • Gunakan satuan meter dan detik untuk semua isian.<br>
-          • Ketik angka desimal dengan tanda titik, misalnya <b>0.025</b>. Hasil ditampilkan dengan koma dan 2 angka di belakang koma.<br>
-          • Pesan merah muncul bila data tidak valid, misalnya y ≥ D pada lingkaran parsial, atau debit melebihi kapasitas penampang.<br>
-          • Perhitungan mengasumsikan aliran permanen seragam (persamaan Manning).
-        </div>
-        """)
 
-# -------------------- 2. MASUKKAN DATA --------------------
-st.session_state.setdefault("bentuk", "Trapesium")
-st.session_state.setdefault("mode", "Kedalaman y diketahui")
+# -------------------- SIDEBAR --------------------
+with st.sidebar:
+    html('<div class="side-head">⚙️ Data Masukan<small>Isi dari atas ke bawah</small></div>')
 
-BENTUK = ["Persegi panjang", "Trapesium", "Lingkaran parsial"]
-MODE = [
-    ("Kedalaman y diketahui", "Hitung debit Q dan parameter lain"),
-    ("Debit Q diketahui", "Cari kedalaman normal y (Trial and Error)"),
-]
+    html('<div class="side-sec">① Penampang dan analisis</div>')
+    bentuk = st.radio(
+        "Bentuk penampang",
+        ["Persegi panjang", "Trapesium", "Lingkaran parsial"],
+        index=1,
+    )
+    mode = st.radio(
+        "Jenis analisis",
+        ["Kedalaman y diketahui", "Debit Q diketahui"],
+        index=0,
+    )
 
-with kartu_seksi("sec_data"):
-    html('<div class="card-title">Masukkan data</div>')
-
-    html('<div class="sub-label">Bentuk penampang</div>')
-    kol = st.columns(3)
-    for i, nama in enumerate(BENTUK):
-        terpilih = st.session_state.bentuk == nama
-        with kol[i]:
-            html(
-                f'<div class="opt{" sel" if terpilih else ""}">'
-                f'<img class="opt-ico" src="{data_uri(ikon_bentuk(nama))}" alt="">'
-                f'<div class="opt-t">{nama}</div></div>'
-            )
-            st.button("✓ Dipilih" if terpilih else "Pilih", key=f"btn_bentuk_{i}",
-                      use_container_width=True, type="primary" if terpilih else "secondary",
-                      on_click=pilih, args=("bentuk", nama))
-
-    html('<div class="sub-label">Jenis analisis</div>')
-    kol = st.columns(2)
-    for i, (nama, ket) in enumerate(MODE):
-        terpilih = st.session_state.mode == nama
-        with kol[i]:
-            html(
-                f'<div class="opt left{" sel" if terpilih else ""}">'
-                f'<div class="opt-t">{nama}</div><div class="opt-s">{ket}</div></div>'
-            )
-            st.button("✓ Dipilih" if terpilih else "Pilih", key=f"btn_mode_{i}",
-                      use_container_width=True, type="primary" if terpilih else "secondary",
-                      on_click=pilih, args=("mode", nama))
-
-    bentuk = st.session_state.bentuk
-    mode = st.session_state.mode
-
-    # Daftar isian sesuai pilihan
-    isian = []
+    st.divider()
+    html('<div class="side-sec">② Dimensi saluran</div>')
     if bentuk == "Lingkaran parsial":
-        isian.append(("D", "Diameter D (m)", dict(
-            min_value=0.01, value=1.5, step=0.1, format="%.3f",
-            help="Diameter dalam saluran lingkaran, dalam meter.")))
+        D = st.number_input("Diameter D (m)", min_value=0.01, value=1.5, step=0.1, format="%.3f",
+                            help="Diameter dalam saluran lingkaran, dalam meter.")
+        b, z = 0.0, 0.0
     else:
-        isian.append(("b", "Lebar dasar b (m)", dict(
-            min_value=0.01, value=4.0, step=0.1, format="%.3f",
-            help="Lebar dasar saluran, dalam meter.")))
-        if bentuk == "Trapesium":
-            isian.append(("z", "Kemiringan sisi z (H : V)", dict(
-                min_value=0.0, value=1.5, step=0.1, format="%.3f",
-                help="z = jarak horizontal untuk setiap 1 m naik vertikal. z = 0 berarti dinding tegak.")))
-    isian.append(("n", "Koefisien Manning n", dict(
-        min_value=0.001, value=0.025, step=0.001, format="%.4f",
-        help="Koefisien kekasaran dinding saluran. Lihat tabel nilai umum di bawah.")))
-    isian.append(("S", "Kemiringan dasar S (m/m)", dict(
-        min_value=0.00001, value=0.0015, step=0.0001, format="%.5f",
-        help="Beda tinggi dasar saluran dibagi panjang saluran.")))
-    if mode == "Kedalaman y diketahui":
-        isian.append(("y", "Kedalaman aliran y (m)", dict(
-            min_value=0.001, value=1.2, step=0.1, format="%.4f",
-            help="Kedalaman air di dalam saluran, dalam meter.")))
-    else:
-        isian.append(("Q", "Debit diketahui Q (m³/s)", dict(
-            min_value=0.0001, value=9.568, step=0.5, format="%.4f",
-            help="Debit yang ingin dilewatkan saluran.")))
-        isian.append(("tol", "Toleransi (m³/s)", dict(
-            min_value=0.000001, value=0.001, step=0.0005, format="%.6f",
-            help="Semakin kecil, semakin teliti, tetapi iterasi semakin banyak.")))
+        b = st.number_input("Lebar dasar b (m)", min_value=0.01, value=4.0, step=0.1, format="%.3f",
+                            help="Lebar dasar saluran, dalam meter.")
+        z = st.number_input(
+            "Kemiringan sisi z (H : V)",
+            min_value=0.0,
+            value=1.5 if bentuk == "Trapesium" else 0.0,
+            step=0.1,
+            format="%.3f",
+            help="z = jarak horizontal untuk setiap 1 m naik vertikal. z = 0 berarti dinding tegak.",
+        ) if bentuk == "Trapesium" else 0.0
+        D = 1.5
 
-    nilai = {}
-    for awal in range(0, len(isian), 4):
-        kol = st.columns(4)
-        for kolom, (kunci, label, opsi) in zip(kol, isian[awal:awal + 4]):
-            with kolom:
-                nilai[kunci] = st.number_input(label, key=f"in_{kunci}", **opsi)
-                if kunci == "n":
-                    html('<div class="chips-n"><span>beton halus 0,013</span><span>tanah 0,025</span>'
-                         '<span>berumput 0,035</span></div>')
+    st.divider()
+    html('<div class="side-sec">③ Parameter aliran</div>')
+    n = st.number_input("Koefisien Manning n", min_value=0.001, value=0.025, step=0.001, format="%.4f",
+                        help="Koefisien kekasaran dinding saluran. Lihat tabel nilai umum di bawah.")
+    S = st.number_input("Kemiringan dasar S (m/m)", min_value=0.00001, value=0.0015, step=0.0001, format="%.5f",
+                        help="Beda tinggi dasar saluran dibagi panjang saluran.")
 
     with st.expander("📋 Nilai Manning yang umum"):
         st.dataframe(pd.DataFrame({
@@ -531,28 +398,171 @@ with kartu_seksi("sec_data"):
             "n": [0.013, 0.015, 0.025, 0.022, 0.030, 0.011],
         }), hide_index=True, use_container_width=True)
 
-b = nilai.get("b", 0.0)
-z = nilai.get("z", 0.0)
-D = nilai.get("D", 1.5)
-n = nilai["n"]
-S = nilai["S"]
+    st.divider()
+    html('<div class="side-sec">④ Data analisis</div>')
+    if mode == "Kedalaman y diketahui":
+        y_input = st.number_input("Kedalaman aliran y (m)", min_value=0.001, value=1.2, step=0.1, format="%.4f",
+                                  help="Kedalaman air di dalam saluran, dalam meter.")
+    else:
+        Q_input = st.number_input("Debit diketahui Q (m³/s)", min_value=0.0001, value=9.568, step=0.5, format="%.4f",
+                                  help="Debit yang ingin dilewatkan saluran.")
+        toleransi = st.number_input("Toleransi (m³/s)", min_value=0.000001, value=0.001, step=0.0005, format="%.6f",
+                                    help="Semakin kecil, semakin teliti, tetapi iterasi semakin banyak.")
 
 # -------------------- HITUNG HASIL --------------------
 galat = None
 iterasi = []
 if mode == "Kedalaman y diketahui":
-    y_hasil = nilai["y"]
+    y_hasil = y_input
     if bentuk == "Lingkaran parsial" and y_hasil >= D:
         galat = "Untuk lingkaran parsial, kedalaman y harus lebih kecil dari diameter D."
 else:
-    Q_input = nilai["Q"]
-    toleransi = nilai["tol"]
     y_hasil, iterasi = cari_y(bentuk, b, z, D, n, S, Q_input, toleransi)
     if y_hasil is None:
         galat = "Debit melebihi kapasitas maksimum penampang lingkaran parsial. Perbesar diameter atau kemiringan, atau kurangi debit."
 
+if galat:
+    st.error(galat)
+else:
+    h = hitung_semua(bentuk, y_hasil, b, z, D, n, S)
 
-def tampil_teori():
+    judul("Hasil analisis")
+    left, right = st.columns([1.05, 1])
+    with left:
+        with st.container(border=True):
+            st.markdown(f"**Visualisasi penampang: {bentuk.lower()}**")
+            st.plotly_chart(gambar_penampang(bentuk, h["y"], b, z, D), use_container_width=True)
+    with right:
+        kondisi, warna_rezim, deskripsi = REZIM[h["rezim"]]
+        html(
+            f'<div class="rezim" style="background:{warna_rezim}">'
+            f'<div class="t">Rezim aliran · {kondisi}</div>'
+            f'<div class="n">{h["rezim"]}</div>'
+            f'<div class="d">{deskripsi}</div></div>'
+        )
+        mini = (
+            kartu("Bilangan Froude (Fr)", fmt(h["Fr"]), "", "🌀", "#0f7fb8")
+            + kartu("Kedalaman aliran (y)", fmt(h["y"]), "m", "📏", "#22b8cf")
+        )
+        html(f'<div class="pgrid2">{mini}</div>')
+
+    judul("Parameter hidrolis")
+    metrics = [
+        ("Luas basah A", "A", "m²", "📐", "#0f7fb8"),
+        ("Keliling basah P", "P", "m", "📏", "#22b8cf"),
+        ("Lebar puncak T", "T", "m", "↔️", "#7c6bd6"),
+        ("Jari-jari hidrolis R", "R", "m", "🔵", "#2fbf8f"),
+        ("Kecepatan V", "V", "m/s", "💨", "#f2994a"),
+        ("Debit Q", "Q", "m³/s", "💧", "#0f7fb8"),
+        ("Energi spesifik E", "E", "m", "⚡", "#e0a800"),
+        ("Kedalaman hidrolis Dh", "Dh", "m", "📊", "#ef5350"),
+    ]
+    isi_kartu = "".join(kartu(lab, fmt(h[key]), sat, ik, wr) for lab, key, sat, ik, wr in metrics)
+    html(f'<div class="pgrid">{isi_kartu}</div>')
+
+    # Tab: langkah perhitungan, (iterasi), kurva
+    label_tab = ["🧮 Langkah perhitungan"]
+    ada_iterasi = mode == "Debit Q diketahui" and bool(iterasi)
+    if ada_iterasi:
+        label_tab.append("🔁 Trial and error")
+    label_tab.append("📈 Kurva debit–kedalaman")
+    tab = st.tabs(label_tab)
+    i_tab = 0
+
+    with tab[i_tab]:
+        st.caption("Semua hasil dibulatkan menjadi 2 angka di belakang koma.")
+        y_, A_, P_, T_ = h["y"], h["A"], h["P"], h["T"]
+        if bentuk == "Persegi panjang":
+            st.latex(rf"A = b \times y = {ft(b)} \times {ft(y_)} = {ft(A_)}\ \mathrm{{m^2}}")
+            st.latex(rf"P = b + 2y = {ft(b)} + 2({ft(y_)}) = {ft(P_)}\ \mathrm{{m}}")
+            st.latex(rf"T = b = {ft(T_)}\ \mathrm{{m}}")
+        elif bentuk == "Trapesium":
+            st.latex(rf"A = y(b+zy) = {ft(y_)}({ft(b)}+{ft(z)}\times{ft(y_)}) = {ft(A_)}\ \mathrm{{m^2}}")
+            st.latex(rf"P = b+2y\sqrt{{1+z^2}} = {ft(b)}+2({ft(y_)})\sqrt{{1+{ft(z)}^2}} = {ft(P_)}\ \mathrm{{m}}")
+            st.latex(rf"T = b+2zy = {ft(b)}+2({ft(z)})({ft(y_)}) = {ft(T_)}\ \mathrm{{m}}")
+        else:
+            theta = 2 * math.acos(1 - 2 * y_ / D)
+            st.latex(rf"\theta = 2\cos^{{-1}}\left(1-\frac{{2y}}{{D}}\right) = 2\cos^{{-1}}\left(1-\frac{{2({ft(y_)})}}{{{ft(D)}}}\right) = {ft(theta)}\ \mathrm{{rad}}")
+            st.latex(rf"A = \frac{{D^2(\theta-\sin\theta)}}{{8}} = \frac{{({ft(D)})^2({ft(theta)}-\sin {ft(theta)})}}{{8}} = {ft(A_)}\ \mathrm{{m^2}}")
+            st.latex(rf"P = \frac{{D\theta}}{{2}} = \frac{{({ft(D)})({ft(theta)})}}{{2}} = {ft(P_)}\ \mathrm{{m}}")
+            st.latex(rf"T = 2\sqrt{{y(D-y)}} = 2\sqrt{{{ft(y_)}({ft(D)}-{ft(y_)})}} = {ft(T_)}\ \mathrm{{m}}")
+
+        n_tex = fg(n).replace(",", "{,}")
+        S_tex = fg(S).replace(",", "{,}")
+        st.latex(rf"R = \frac{{A}}{{P}} = \frac{{{ft(A_)}}}{{{ft(P_)}}} = {ft(h['R'])}\ \mathrm{{m}}")
+        st.latex(rf"V = \frac{{1}}{{n}}R^{{2/3}}S^{{1/2}} = \frac{{1}}{{{n_tex}}}({ft(h['R'])})^{{2/3}}({S_tex})^{{1/2}} = {ft(h['V'])}\ \mathrm{{m/s}}")
+        st.latex(rf"Q = A\times V = {ft(A_)}\times{ft(h['V'])} = {ft(h['Q'])}\ \mathrm{{m^3/s}}")
+        st.latex(rf"E = y+\frac{{V^2}}{{2g}} = {ft(y_)}+\frac{{({ft(h['V'])})^2}}{{2(9{{,}}81)}} = {ft(h['E'])}\ \mathrm{{m}}")
+        st.latex(rf"D_h = \frac{{A}}{{T}} = \frac{{{ft(A_)}}}{{{ft(T_)}}} = {ft(h['Dh'])}\ \mathrm{{m}}")
+        st.latex(rf"Fr = \frac{{V}}{{\sqrt{{gD_h}}}} = \frac{{{ft(h['V'])}}}{{\sqrt{{9{{,}}81\times{ft(h['Dh'])}}}}} = {ft(h['Fr'])}")
+
+    if ada_iterasi:
+        i_tab += 1
+        with tab[i_tab]:
+            st.markdown("**Proses Trial and Error (metode bagi dua)**")
+            st.caption(
+                "Jika Q hitung lebih kecil dari Q diketahui, batas bawah dinaikkan. "
+                "Jika lebih besar, batas atas diturunkan. "
+                f"Proses berhenti saat selisih sudah masuk toleransi ({fg(toleransi)} m³/s)."
+            )
+            df = pd.DataFrame(iterasi)
+            if abs(iterasi[-1]["Selisih (m³/s)"]) <= toleransi:
+                st.success(f"Konvergen pada iterasi ke-{len(iterasi)}: y = {fmt(h['y'])} m.")
+            st.dataframe(
+                df.style.format({
+                    "ya (m)": "{:.2f}", "yb (m)": "{:.2f}", "y (m)": "{:.2f}",
+                    "Q hitung (m³/s)": "{:.2f}", "Selisih (m³/s)": "{:+.2f}",
+                }),
+                use_container_width=True,
+                hide_index=True,
+                height=350,
+            )
+            chart = go.Figure()
+            chart.add_trace(go.Scatter(
+                x=df["Iterasi"], y=df["Q hitung (m³/s)"],
+                mode="lines+markers", name="Q hitung",
+                line=dict(color="#0f7fb8", width=3), marker=dict(size=7),
+            ))
+            chart.add_hline(y=Q_input, line_dash="dash", line_color="#c62828",
+                            annotation_text="Q diketahui")
+            chart.update_layout(
+                height=320, xaxis_title="Iterasi", yaxis_title="Debit (m³/s)",
+                margin=dict(l=10, r=10, t=30, b=10),
+                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                yaxis=dict(gridcolor="rgba(15,127,184,0.12)"),
+                xaxis_gridcolor="rgba(15,127,184,0.12)",
+            )
+            st.plotly_chart(chart, use_container_width=True)
+            if len(iterasi) == MAX_ITER and abs(iterasi[-1]["Selisih (m³/s)"]) > toleransi:
+                st.warning("Batas 200 iterasi tercapai sebelum toleransi terpenuhi.")
+
+    i_tab += 1
+    with tab[i_tab]:
+        ymax = 0.99 * D if bentuk == "Lingkaran parsial" else max(2 * h["y"], 0.5)
+        depths = [ymax * i / 100 for i in range(1, 101)]
+        flows = [debit(bentuk, yy, b, z, D, n, S) for yy in depths]
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=flows, y=depths, mode="lines", name="Kurva Q(y)",
+            line=dict(color="#0f7fb8", width=3),
+        ))
+        fig.add_trace(go.Scatter(
+            x=[h["Q"]], y=[h["y"]], mode="markers",
+            marker=dict(size=13, color="#c62828", line=dict(color="#fff", width=2)), name="Hasil"
+        ))
+        fig.update_layout(
+            height=340, xaxis_title="Debit Q (m³/s)",
+            yaxis_title="Kedalaman y (m)",
+            margin=dict(l=10, r=10, t=10, b=10),
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+            xaxis=dict(gridcolor="rgba(15,127,184,0.12)"),
+            yaxis=dict(title="Kedalaman y (m)", gridcolor="rgba(15,127,184,0.12)"),
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+# -------------------- TEORI DAN RUMUS --------------------
+st.write("")
+with st.expander("📐 Teori dan rumus dasar"):
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Persamaan kontinuitas**")
@@ -587,152 +597,5 @@ def tampil_teori():
     st.write("- Fr < 1: subkritis — relatif tenang.")
     st.write("- Fr ≈ 1: kritis — kondisi peralihan.")
     st.write("- Fr > 1: superkritis — relatif deras.")
-
-
-# -------------------- 3. HASIL --------------------
-with kartu_seksi("sec_hasil"):
-    if galat:
-        st.error(galat)
-    else:
-        h = hitung_semua(bentuk, y_hasil, b, z, D, n, S)
-        warna, nama_rezim, deskripsi = REZIM[h["rezim"]]
-        if mode == "Kedalaman y diketahui":
-            simbol, utama, satuan_utama = "Q", fmt(h["Q"]), "m³/s"
-        else:
-            simbol, utama, satuan_utama = "y", fmt(h["y"]), "m"
-        posisi = min(h["Fr"] / 2, 1) * 100
-
-        kiri, kanan = st.columns([1.1, 1], vertical_alignment="center")
-        with kiri:
-            html(f"""
-            <div class="res-main"><span class="res-sym">{simbol} =</span><span class="res-val">{utama}</span><span class="res-unit">{satuan_utama}</span></div>
-            <div class="badge" style="background:{warna}">{nama_rezim}</div>
-            <p class="res-desc">{deskripsi}</p>
-            <div class="meter"><div class="mark" style="left:{posisi:.1f}%"></div></div>
-            <div class="meter-lab"><span style="left:0">0</span><span style="left:50%;transform:translateX(-50%)">Fr = 1</span><span style="right:0">2 atau lebih</span></div>
-            """)
-        with kanan:
-            html(f'<img class="draw" src="{data_uri(svg_penampang(bentuk, h["y"], b, z, D))}" alt="Penampang saluran">')
-
-        daftar = [
-            ("Luas basah A", fmt(h["A"]), "m²"),
-            ("Keliling basah P", fmt(h["P"]), "m"),
-            ("Jari-jari hidrolis R", fmt(h["R"]), "m"),
-            ("Lebar puncak T", fmt(h["T"]), "m"),
-            ("Kecepatan V", fmt(h["V"]), "m/s"),
-            ("Debit Q", fmt(h["Q"]), "m³/s"),
-            ("Energi spesifik E", fmt(h["E"]), "m"),
-            ("Kedalaman hidrolis Dh", fmt(h["Dh"]), "m"),
-            ("Bilangan Froude", fmt(h["Fr"]), ""),
-        ]
-        html('<div class="tiles">' + "".join(ubin(*item) for item in daftar) + "</div>")
-
-# -------------------- 4. RINCIAN --------------------
-with kartu_seksi("sec_rincian"):
-    html('<div class="card-title">Rincian perhitungan</div>')
-    label_tab = []
-    if not galat:
-        label_tab.append("🧮 Langkah perhitungan")
-        if mode == "Debit Q diketahui" and iterasi:
-            label_tab.append("🔁 Trial and error")
-        label_tab.append("📈 Kurva debit–kedalaman")
-    label_tab.append("📐 Teori dan rumus")
-    tab = st.tabs(label_tab)
-    i_tab = 0
-
-    if not galat:
-        with tab[i_tab]:
-            st.caption("Semua hasil dibulatkan menjadi 2 angka di belakang koma.")
-            y_, A_, P_, T_ = h["y"], h["A"], h["P"], h["T"]
-            if bentuk == "Persegi panjang":
-                st.latex(rf"A = b \times y = {ft(b)} \times {ft(y_)} = {ft(A_)}\ \mathrm{{m^2}}")
-                st.latex(rf"P = b + 2y = {ft(b)} + 2({ft(y_)}) = {ft(P_)}\ \mathrm{{m}}")
-                st.latex(rf"T = b = {ft(T_)}\ \mathrm{{m}}")
-            elif bentuk == "Trapesium":
-                st.latex(rf"A = y(b+zy) = {ft(y_)}({ft(b)}+{ft(z)}\times{ft(y_)}) = {ft(A_)}\ \mathrm{{m^2}}")
-                st.latex(rf"P = b+2y\sqrt{{1+z^2}} = {ft(b)}+2({ft(y_)})\sqrt{{1+{ft(z)}^2}} = {ft(P_)}\ \mathrm{{m}}")
-                st.latex(rf"T = b+2zy = {ft(b)}+2({ft(z)})({ft(y_)}) = {ft(T_)}\ \mathrm{{m}}")
-            else:
-                theta = 2 * math.acos(1 - 2 * y_ / D)
-                st.latex(rf"\theta = 2\cos^{{-1}}\left(1-\frac{{2y}}{{D}}\right) = 2\cos^{{-1}}\left(1-\frac{{2({ft(y_)})}}{{{ft(D)}}}\right) = {ft(theta)}\ \mathrm{{rad}}")
-                st.latex(rf"A = \frac{{D^2(\theta-\sin\theta)}}{{8}} = \frac{{({ft(D)})^2({ft(theta)}-\sin {ft(theta)})}}{{8}} = {ft(A_)}\ \mathrm{{m^2}}")
-                st.latex(rf"P = \frac{{D\theta}}{{2}} = \frac{{({ft(D)})({ft(theta)})}}{{2}} = {ft(P_)}\ \mathrm{{m}}")
-                st.latex(rf"T = 2\sqrt{{y(D-y)}} = 2\sqrt{{{ft(y_)}({ft(D)}-{ft(y_)})}} = {ft(T_)}\ \mathrm{{m}}")
-
-            n_tex = fg(n).replace(",", "{,}")
-            S_tex = fg(S).replace(",", "{,}")
-            st.latex(rf"R = \frac{{A}}{{P}} = \frac{{{ft(A_)}}}{{{ft(P_)}}} = {ft(h['R'])}\ \mathrm{{m}}")
-            st.latex(rf"V = \frac{{1}}{{n}}R^{{2/3}}S^{{1/2}} = \frac{{1}}{{{n_tex}}}({ft(h['R'])})^{{2/3}}({S_tex})^{{1/2}} = {ft(h['V'])}\ \mathrm{{m/s}}")
-            st.latex(rf"Q = A\times V = {ft(A_)}\times{ft(h['V'])} = {ft(h['Q'])}\ \mathrm{{m^3/s}}")
-            st.latex(rf"E = y+\frac{{V^2}}{{2g}} = {ft(y_)}+\frac{{({ft(h['V'])})^2}}{{2(9{{,}}81)}} = {ft(h['E'])}\ \mathrm{{m}}")
-            st.latex(rf"D_h = \frac{{A}}{{T}} = \frac{{{ft(A_)}}}{{{ft(T_)}}} = {ft(h['Dh'])}\ \mathrm{{m}}")
-            st.latex(rf"Fr = \frac{{V}}{{\sqrt{{gD_h}}}} = \frac{{{ft(h['V'])}}}{{\sqrt{{9{{,}}81\times{ft(h['Dh'])}}}}} = {ft(h['Fr'])}")
-
-        if mode == "Debit Q diketahui" and iterasi:
-            i_tab += 1
-            with tab[i_tab]:
-                st.markdown("**Proses Trial and Error (metode bagi dua)**")
-                st.caption(
-                    "Jika Q hitung lebih kecil dari Q diketahui, batas bawah dinaikkan. "
-                    "Jika lebih besar, batas atas diturunkan. "
-                    f"Proses berhenti saat selisih sudah masuk toleransi ({fg(toleransi)} m³/s)."
-                )
-                df = pd.DataFrame(iterasi)
-                if abs(iterasi[-1]["Selisih (m³/s)"]) <= toleransi:
-                    st.success(f"Konvergen pada iterasi ke-{len(iterasi)}: y = {fmt(h['y'])} m.")
-                st.dataframe(
-                    df.style.format({
-                        "ya (m)": "{:.2f}", "yb (m)": "{:.2f}", "y (m)": "{:.2f}",
-                        "Q hitung (m³/s)": "{:.2f}", "Selisih (m³/s)": "{:+.2f}",
-                    }),
-                    use_container_width=True,
-                    hide_index=True,
-                    height=350,
-                )
-                chart = go.Figure()
-                chart.add_trace(go.Scatter(
-                    x=df["Iterasi"], y=df["Q hitung (m³/s)"],
-                    mode="lines+markers", name="Q hitung",
-                    line=dict(color="#1478b4", width=3), marker=dict(size=7),
-                ))
-                chart.add_hline(y=Q_input, line_dash="dash", line_color="#c62828",
-                                annotation_text="Q diketahui")
-                chart.update_layout(
-                    height=320, xaxis_title="Iterasi", yaxis_title="Debit (m³/s)",
-                    margin=dict(l=10, r=10, t=30, b=10),
-                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                    yaxis=dict(gridcolor="rgba(20,120,180,0.12)"),
-                    xaxis_gridcolor="rgba(20,120,180,0.12)",
-                )
-                st.plotly_chart(chart, use_container_width=True)
-                if len(iterasi) == MAX_ITER and abs(iterasi[-1]["Selisih (m³/s)"]) > toleransi:
-                    st.warning("Batas 200 iterasi tercapai sebelum toleransi terpenuhi.")
-
-        i_tab += 1
-        with tab[i_tab]:
-            ymax = 0.99 * D if bentuk == "Lingkaran parsial" else max(2 * h["y"], 0.5)
-            depths = [ymax * i / 100 for i in range(1, 101)]
-            flows = [debit(bentuk, yy, b, z, D, n, S) for yy in depths]
-            fig = go.Figure()
-            fig.add_trace(go.Scatter(
-                x=flows, y=depths, mode="lines", name="Kurva Q(y)",
-                line=dict(color="#1478b4", width=3),
-            ))
-            fig.add_trace(go.Scatter(
-                x=[h["Q"]], y=[h["y"]], mode="markers",
-                marker=dict(size=13, color="#c62828", line=dict(color="#fff", width=2)), name="Hasil"
-            ))
-            fig.update_layout(
-                height=340, xaxis_title="Debit Q (m³/s)",
-                margin=dict(l=10, r=10, t=10, b=10),
-                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                xaxis=dict(title="Debit Q (m³/s)", gridcolor="rgba(20,120,180,0.12)"),
-                yaxis=dict(title="Kedalaman y (m)", gridcolor="rgba(20,120,180,0.12)"),
-            )
-            st.plotly_chart(fig, use_container_width=True)
-        i_tab += 1
-
-    with tab[i_tab]:
-        tampil_teori()
 
 html('<div class="foot">Laporan Algoritma Pemrograman Komputer · Teknik Sipil · Universitas Brawijaya · Aliran permanen seragam (Manning)</div>')
